@@ -1,0 +1,87 @@
+name: Verify Collector landmark
+on:
+  push:
+    branches: [verify/collector-1610]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [quality, unit, integration, browser]
+    defaults:
+      run:
+        working-directory: ecosystem-explorer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Apply candidate
+        working-directory: .
+        run: |
+          git apply landmark.patch
+          git diff --check
+          git diff --stat
+          git diff | sha256sum
+          cd ecosystem-explorer
+          bun install --frozen-lockfile
+      - name: Format and lint
+        if: matrix.suite == 'quality'
+        run: |
+          bun run format:check
+          bun run lint
+          cd ..
+          bun install --frozen-lockfile
+          bun run lint:md
+      - name: Install Chromium
+        if: matrix.suite != 'quality'
+        run: bunx playwright install --with-deps chromium
+      - name: Check without generated database
+        if: matrix.suite == 'unit'
+        run: |
+          mv public/data "$RUNNER_TEMP/data"
+          bun run typecheck
+          bun run test
+      - name: Unit tests including browser acceptance
+        if: matrix.suite == 'integration'
+        run: ACCEPTANCE_BROWSER_TESTS=true bun run test
+      - name: Integration
+        if: always() && matrix.suite == 'integration'
+        run: bun run test:integration
+      - name: Production build
+        if: always() && matrix.suite == 'integration'
+        run: bun run build
+      - name: Edge tests
+        if: always() && matrix.suite == 'integration'
+        run: bun run test:edge
+      - name: Compare upstream and patched V1 in Chromium
+        if: matrix.suite == 'browser'
+        run: |
+          target=src/v1/features/detail/detail-page.tsx
+          cp "$target" "$RUNNER_TEMP/fixed.tsx"
+          git restore "$target"
+          mkdir evidence
+          if bun run test src/v1/features/detail/detail-page.test.tsx -t 'leaves the main landmark' > evidence/baseline.log 2>&1; then exit 1; fi
+          tail -35 evidence/baseline.log
+          grep -q 'td-detail__main' evidence/baseline.log
+          cp ../browser-1610.mjs .
+          for phase in before after; do
+            if [ "$phase" = after ]; then
+              cp "$RUNNER_TEMP/fixed.tsx" "$target"
+              bun run test src/v1/features/detail/detail-page.test.tsx
+            fi
+            VITE_FEATURE_FLAG_V1_REDESIGN=true bun run build
+            node browser-1610.mjs "$phase"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.suite == 'browser'
+        with:
+          name: collector-landmarks
+          path: ecosystem-explorer/evidence
+          retention-days: 14

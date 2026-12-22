@@ -1,0 +1,42 @@
+diff --git a/ecosystem-explorer/src/v1/features/detail/detail-page.test.tsx b/ecosystem-explorer/src/v1/features/detail/detail-page.test.tsx
+index 6cd906f..03a9bd6 100644
+--- a/ecosystem-explorer/src/v1/features/detail/detail-page.test.tsx
++++ b/ecosystem-explorer/src/v1/features/detail/detail-page.test.tsx
+@@ -179,6 +179,15 @@ describe("CollectorDetailPageV1", () => {
+     expect(screen.queryByText("Component not found")).not.toBeInTheDocument();
+   });
+ 
++  it("leaves the main landmark to V1App", () => {
++    mockHooks();
++
++    renderAtRoute("/collector/components/core/otlpreceiver");
++
++    expect(screen.getByRole("heading", { name: "OTLP Receiver" })).toBeInTheDocument();
++    expect(screen.queryByRole("main")).not.toBeInTheDocument();
++  });
++
+   it("shows the loading state while versions are in flight and no ?version= is present", () => {
+     mockHooks({
+       versionsState: { data: null, loading: true, error: null },
+diff --git a/ecosystem-explorer/src/v1/features/detail/detail-page.tsx b/ecosystem-explorer/src/v1/features/detail/detail-page.tsx
+index 17a0f67..a953af6 100644
+--- a/ecosystem-explorer/src/v1/features/detail/detail-page.tsx
++++ b/ecosystem-explorer/src/v1/features/detail/detail-page.tsx
+@@ -315,7 +315,7 @@ export function CollectorDetailPageV1() {
+           <OnPageAnchors anchors={anchors} activeId={activeTab} onSelectTab={selectTab} />
+         </aside>
+ 
+-        <main className="td-detail__main">
++        <div className="td-detail__main">
+           {deprecatedEntry && (
+             <div className="td-detail-notice" role="note">
+               <AlertTriangle className="td-detail-notice__icon" aria-hidden />
+@@ -363,7 +363,7 @@ export function CollectorDetailPageV1() {
+               {activeTab === "examples" && <ExamplesTab snippets={[]} hrefExamples={href} />}
+             </DetailTabs>
+           </section>
+-        </main>
++        </div>
+ 
+         <aside className="td-detail__rail-right" aria-label={t("rightRailLabel")}>
+           <VersionTimeline
