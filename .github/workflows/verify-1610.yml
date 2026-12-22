@@ -22,13 +22,17 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - name: Apply candidate
+      - name: Check out exact candidate and verify patch
         working-directory: .
         run: |
-          git apply landmark.patch
-          git diff --check
-          git diff --stat
-          git diff | sha256sum
+          cp browser-1610.mjs "$RUNNER_TEMP/"
+          git fetch --depth=2 https://github.com/Sarthakkapadne/opentelemetry-ecosystem-explorer.git refs/heads/fix/collector-detail-landmark
+          test "$(git rev-parse FETCH_HEAD)" = d4da1847097bbb5d66fd347acbbafae9ec868a78
+          git diff FETCH_HEAD^ FETCH_HEAD | cmp - landmark.patch
+          git checkout --detach FETCH_HEAD
+          git diff --check HEAD^ HEAD
+          git diff HEAD^ HEAD --stat
+          git diff HEAD^ HEAD | sha256sum
           cd ecosystem-explorer
           bun install --frozen-lockfile
       - name: Format and lint
@@ -39,13 +43,14 @@ jobs:
           cd ..
           bun install --frozen-lockfile
           bun run lint:md
+          bun run format:check
       - name: Install Chromium
         if: matrix.suite != 'quality'
         run: bunx playwright install --with-deps chromium
       - name: Check without generated database
         if: matrix.suite == 'unit'
         run: |
-          mv public/data "$RUNNER_TEMP/data"
+          mv public/data/{javaagent,collector,configuration,javascript,python} "$RUNNER_TEMP/"
           bun run typecheck
           bun run test
       - name: Unit tests including browser acceptance
@@ -65,12 +70,12 @@ jobs:
         run: |
           target=src/v1/features/detail/detail-page.tsx
           cp "$target" "$RUNNER_TEMP/fixed.tsx"
-          git restore "$target"
+          git restore --source=HEAD^ "$target"
           mkdir evidence
           if bun run test src/v1/features/detail/detail-page.test.tsx -t 'leaves the main landmark' > evidence/baseline.log 2>&1; then exit 1; fi
           tail -35 evidence/baseline.log
           grep -q 'td-detail__main' evidence/baseline.log
-          cp ../browser-1610.mjs .
+          cp "$RUNNER_TEMP/browser-1610.mjs" .
           for phase in before after; do
             if [ "$phase" = after ]; then
               cp "$RUNNER_TEMP/fixed.tsx" "$target"
