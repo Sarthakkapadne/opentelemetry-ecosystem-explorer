@@ -1,0 +1,69 @@
+name: Pipeline accessibility
+on:
+  push:
+    branches: [verify/pipeline-1610]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [names, contrast, both]
+    defaults:
+      run:
+        working-directory: ecosystem-explorer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Select candidate
+        working-directory: .
+        env:
+          MODE: ${{ matrix.suite }}
+        run: |
+          cp pipeline.mjs "$RUNNER_TEMP/"
+          git fetch --depth=2 https://github.com/Sarthakkapadne/opentelemetry-ecosystem-explorer.git refs/heads/fix/collector-stage-names:refs/remotes/fork/names refs/heads/fix/collector-count-contrast:refs/remotes/fork/contrast
+          git checkout --detach fork/names^
+          for branch in names contrast; do
+            if [ "$MODE" = both ] || [ "$MODE" = "$branch" ]; then
+              git rev-parse "fork/$branch"
+              git diff HEAD "fork/$branch" | git apply
+            fi
+          done
+          git diff --stat
+          git diff --check
+          cd ecosystem-explorer
+          bun install --frozen-lockfile
+      - name: Quality
+        run: |
+          bun run format:check
+          bun run lint
+          bun run typecheck
+      - name: Browser
+        if: always()
+        run: |
+          bunx playwright install --with-deps chromium
+          mkdir -p evidence
+          VITE_FEATURE_FLAG_V1_REDESIGN=true bun run build
+          cp "$RUNNER_TEMP/pipeline.mjs" .
+          node pipeline.mjs ${{ matrix.suite }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pipeline-${{ matrix.suite }}
+          path: ecosystem-explorer/evidence
+      - name: Unit and acceptance
+        if: always()
+        run: ACCEPTANCE_BROWSER_TESTS=true bun run test
+      - name: Integration
+        if: always()
+        run: bun run test:integration
+      - name: Production build and edge
+        if: always()
+        run: bun run build && bun run test:edge
